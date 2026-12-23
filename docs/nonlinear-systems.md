@@ -25,15 +25,17 @@ For smooth $F$, subtracting the Taylor expansions at offsets $`\pm h e_j`$ cance
 The affine residual model at $`x_k`$ is $`f_k+B_k d`$. Setting this model to zero gives $`B_k d=-f_k`$. The implementation factors $`B_k=L_k U_k`$ by dense LU elimination without pivoting. At pivot $j$, it stores $`L_{ij}=U_{ij}/U_{jj}`$ for $`i>j`$, then replaces row $i$ of $U$ with that row minus $`L_{ij}`$ times row $j$. The lower factor has unit diagonal. With $`b=-f_k`$, forward and backward substitution give, respectively,
 
 ```math
-w_i=b_i-\sum_{j<i}L_{ij}w_j,\qquad
-d_i=\frac{w_i-\sum_{j>i}U_{ij}d_j}{U_{ii}}.
+w_i=b_i-\sum_{j\lt i}L_{ij}w_j.
+```
+
+```math
+d_i=\frac{w_i-\sum_{j\gt i}U_{ij}d_j}{U_{ii}}.
 ```
 
 If the direction fits inside the Euclidean ball of radius $`\Delta`$, the trial displacement is $p=d$. Otherwise the code scales $d$ by $`\Delta/\Vert d\Vert_2`$. Equivalently, for nonzero $d$,
 
 ```math
-p=d\min\!\left(1,\frac{\Delta}{\Vert d\Vert_2}\right),
-\qquad z=x_k+p.
+p=d\min\!\left(1,\frac{\Delta}{\Vert d\Vert_2}\right),\qquad z=x_k+p.
 ```
 
 A zero direction follows the unscaled branch.
@@ -43,15 +45,16 @@ A zero direction follows the unscaled branch.
 The actual reduction $A$ is the decrease in the squared Euclidean residual. With $`v=F(z)-f_k`$, expanding the square gives
 
 ```math
-A=\Vert F(x_k)\Vert_2^2-\Vert F(z)\Vert_2^2
-  =-2 f_k^\top v-v^\top v .
+A=\Vert F(x_k)\Vert_2^2-\Vert F(z)\Vert_2^2 =-2 f_k^\top v-v^\top v.
 ```
 
 The implementation computes the difference of the two residual inner products. The predicted reduction $P$ is the decrease from zero displacement in the scalar quadratic $`q_k`$ specified by $`f_k`$ and $`B_k`$.
 
 ```math
-q_k(p)=f_k^\top p+\frac{1}{2}p^\top B_k p,
-\qquad
+q_k(p)=f_k^\top p+\frac{1}{2}p^\top B_k p.
+```
+
+```math
 P=q_k(0)-q_k(p)=-f_k^\top p-\frac{1}{2}p^\top B_k p.
 ```
 
@@ -79,37 +82,14 @@ Repeated rejections can continue indefinitely because the accepted-step count st
 
 ## Algorithm
 
-```text
-x ← x0
-B ← grad(x0)
-radius ← c × norm2(F(x))
-accepted ← 0
+1. Initialize the iterate, Jacobian approximation, and radius; set the accepted-step count to zero.
+2. Test the residual norm. If it is within the tolerance, stop.
+3. Solve the linear system by forward and backward substitution, and clip the search direction to the trust-region radius.
+4. Compute the actual and predicted reductions. Reject the trial and contract the radius if the ratio is below the acceptance threshold.
+5. Otherwise accept the trial, apply the Broyden update, reset the radius, and increment the accepted-step count.
+6. Repeat until convergence or the accepted-step limit, then return the final iterate and count.
 
-While accepted < max_iter:
-    f ← F(x)
-    If norm2(f) ≤ epsilon:
-        print "Converged!"
-        break
-
-    L, U ← unpivoted LU factorization of B
-    w ← forward substitution in L w = -f
-    d ← backward substitution in U d = w
-    p ← d if norm2(d) ≤ radius, otherwise radius × d / norm2(d)
-    A ← dot(F(x), F(x)) - dot(F(x + p), F(x + p))
-    P ← dot(-f, p) - dot((0.5 × pᵀ) B, p)
-    r ← A / P if P ≠ 0, otherwise -1
-
-    If r ≥ rho:
-        x ← x + p
-        y ← F(x) - f
-        B ← B + outer(y - B p, p) / dot(p, p)
-        radius ← c × norm2(F(x))
-        accepted ← accepted + 1
-    Else:
-        radius ← c × radius
-
-Return x, accepted.
-```
+## API parameters
 
 | Parameter | Default | Meaning |
 | --- | --- | --- |
@@ -153,13 +133,15 @@ print(x, accepted, np.linalg.norm(residual(x)))
 The [transport script](../Nonlinear%20systems/Broyden-TrustRegion.py) solves for cell values $`S_i`$, indexed from $1$ to $N$ with inlet $`S_0=1`$. Its clipped flux and residual are
 
 ```math
-q=2+e,\qquad v(s)=\min\!\left(1-10^{-50},\max(10^{-50},s)\right),
-\qquad \phi(s)=\frac{v(s)^q}{v(s)^q+M(1-v(s))^q}.
+q=2+e,\qquad v(s)=\min\!\left(1-10^{-50},\max(10^{-50},s)\right).
 ```
 
 ```math
-R_i(S)=S_i+N\Delta t\,[\phi(S_i)-\phi(S_{i-1})],
-\qquad i=1,\ldots,N.
+\phi(s)=\frac{v(s)^q}{v(s)^q+M(1-v(s))^q}.
+```
+
+```math
+R_i(S)=S_i+N\Delta t\,[\phi(S_i)-\phi(S_{i-1})], \qquad i=1,\ldots,N.
 ```
 
 The calculation uses $N=500$, $`\Delta t=0.01`$, $e=0.1167$, and $M=1+0.1177$. It starts from $`S_i=10^{-8}`$ and initializes the Jacobian with the centered-difference helper. The upper clipping endpoint evaluates to $1$ in double precision. For this grid, 43 steps were accepted and the final residual norm was $`\Vert R(S)\Vert_2\approx 4.22\times 10^{-13}`$.
